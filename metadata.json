@@ -1,0 +1,6 @@
+{
+  "name": "CampusLedger",
+  "description": "Local-first student expense tracker with 3-tap logging, daily safe-to-spend calculator, budget caps, analytics insights, and CSV/PDF export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
