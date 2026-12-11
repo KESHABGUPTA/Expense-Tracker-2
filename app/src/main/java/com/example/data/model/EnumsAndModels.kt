@@ -21,9 +21,9 @@ import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.Spa
 import androidx.compose.material.icons.rounded.Subscriptions
 import androidx.compose.ui.graphics.vector.ImageVector
-import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.roundToLong
 
 enum class PaymentMode(val label: String, val shortLabel: String) {
     UPI("UPI", "UPI"),
@@ -56,16 +56,10 @@ enum class IncomeSourceType(val label: String) {
 }
 
 enum class CurrencyOption(val code: String, val symbol: String, val displayName: String) {
-    USD("USD", "$", "US Dollar ($)"),
-    INR("INR", "₹", "Indian Rupee (₹)"),
-    EUR("EUR", "€", "Euro (€)"),
-    GBP("GBP", "£", "British Pound (£)"),
-    CAD("CAD", "C$", "Canadian Dollar (C$)"),
-    AUD("AUD", "A$", "Australian Dollar (A$)");
+    INR("INR", "₹", "Indian Rupee (₹)");
 
     companion object {
-        fun fromCode(code: String): CurrencyOption =
-            entries.firstOrNull { it.code.equals(code, ignoreCase = true) } ?: USD
+        fun fromCode(code: String): CurrencyOption = INR
     }
 }
 
@@ -109,7 +103,7 @@ data class ExpenseFilterState(
     val datePreset: DateRangePreset = DateRangePreset.ALL,
     val customStartMillis: Long? = null,
     val customEndMillis: Long? = null,
-    val selectedCategoryIds: Set<Long> = emptySet(),
+    val selectedCategoryIds: Set<String> = emptySet(),
     val selectedPaymentModes: Set<PaymentMode> = emptySet(),
     val minAmount: Double? = null,
     val maxAmount: Double? = null,
@@ -132,11 +126,11 @@ data class ExpenseFilterState(
 }
 
 data class UserPreferences(
-    val studentName: String = "Alex Chen",
-    val universityName: String = "State University",
-    val currency: CurrencyOption = CurrencyOption.USD,
-    val monthlyBudgetLimit: Double = 600.0,
-    val semesterBudgetLimit: Double = 2400.0,
+    val studentName: String = "Student",
+    val universityName: String = "My Campus",
+    val currency: CurrencyOption = CurrencyOption.INR,
+    val monthlyBudgetLimit: Double = 15000.0,
+    val semesterBudgetLimit: Double = 60000.0,
     val budgetPeriodMode: BudgetPeriodMode = BudgetPeriodMode.MONTHLY,
     val semesterMonths: Int = 4,
     val alertAt80Percent: Boolean = true,
@@ -192,27 +186,76 @@ object CategoryIconCatalog {
 }
 
 object CurrencyFormatter {
-    fun format(amount: Double, currency: CurrencyOption, showSign: Boolean = false): String {
-        val formatter = NumberFormat.getNumberInstance(Locale.getDefault()).apply {
-            minimumFractionDigits = if (abs(amount) >= 1000.0 && amount % 1.0 == 0.0) 0 else 2
-            maximumFractionDigits = 2
+    const val INR_SYMBOL: String = "₹"
+    const val INR_CODE: String = "INR"
+
+    fun format(
+        amount: Double,
+        currency: CurrencyOption = CurrencyOption.INR,
+        showSign: Boolean = false
+    ): String {
+        val safeAmount = if (amount.isNaN() || amount.isInfinite()) 0.0 else amount
+        val totalPaise = (abs(safeAmount) * 100.0).roundToLong()
+        val rupees = totalPaise / 100L
+        val paise = (totalPaise % 100L).toInt()
+        val grouped = groupIndianInteger(rupees)
+        val numberPart = if (paise == 0) {
+            grouped
+        } else {
+            String.format(Locale.US, "%s.%02d", grouped, paise)
         }
         val sign = when {
-            amount < 0 -> "-"
-            showSign && amount > 0 -> "+"
+            safeAmount < 0.0 && totalPaise > 0L -> "-"
+            showSign && safeAmount > 0.0 && totalPaise > 0L -> "+"
             else -> ""
         }
-        return "$sign${currency.symbol}${formatter.format(abs(amount))}"
+        return "$sign${currency.symbol}$numberPart"
     }
 
-    fun formatCompact(amount: Double, currency: CurrencyOption): String {
-        val absVal = abs(amount)
-        val sign = if (amount < 0) "-" else ""
+    fun formatCompact(
+        amount: Double,
+        currency: CurrencyOption = CurrencyOption.INR
+    ): String {
+        val safeAmount = if (amount.isNaN() || amount.isInfinite()) 0.0 else amount
+        val absVal = abs(safeAmount)
+        val sign = if (safeAmount < 0.0 && absVal >= 0.005) "-" else ""
         return when {
-            absVal >= 1_000_000 -> String.format(Locale.US, "%s%s%.1fM", sign, currency.symbol, absVal / 1_000_000.0)
-            absVal >= 10_000 -> String.format(Locale.US, "%s%s%.1fk", sign, currency.symbol, absVal / 1_000.0)
-            absVal % 1.0 == 0.0 -> String.format(Locale.US, "%s%s%.0f", sign, currency.symbol, absVal)
-            else -> String.format(Locale.US, "%s%s%.2f", sign, currency.symbol, absVal)
+            absVal >= 10_000_000.0 -> {
+                val cr = absVal / 10_000_000.0
+                val formatted = trimTrailingZero(String.format(Locale.US, "%.2f", cr))
+                "$sign${currency.symbol}${formatted}Cr"
+            }
+            absVal >= 100_000.0 -> {
+                val lakhs = absVal / 100_000.0
+                val formatted = trimTrailingZero(String.format(Locale.US, "%.2f", lakhs))
+                "$sign${currency.symbol}${formatted}L"
+            }
+            absVal >= 10_000.0 -> {
+                val k = absVal / 1_000.0
+                val formatted = trimTrailingZero(String.format(Locale.US, "%.1f", k))
+                "$sign${currency.symbol}${formatted}k"
+            }
+            else -> format(safeAmount, currency)
         }
     }
+
+    private fun groupIndianInteger(value: Long): String {
+        val digits = value.toString()
+        if (digits.length <= 3) return digits
+        val lastThree = digits.takeLast(3)
+        val prefix = digits.dropLast(3)
+        val sb = StringBuilder()
+        var idx = prefix.length
+        while (idx > 0) {
+            val start = (idx - 2).coerceAtLeast(0)
+            if (sb.isNotEmpty()) sb.insert(0, ',')
+            sb.insert(0, prefix.substring(start, idx))
+            idx = start
+        }
+        sb.append(',').append(lastThree)
+        return sb.toString()
+    }
+
+    private fun trimTrailingZero(num: String): String =
+        if (num.contains('.')) num.trimEnd('0').trimEnd('.') else num
 }

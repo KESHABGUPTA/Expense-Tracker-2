@@ -1,0 +1,399 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated student profile, budget limits, alert toggles, theme, and currency preferences.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID matching the document ID."
+        },
+        "studentName": {
+          "type": "string",
+          "description": "Student display name (1-80 chars)."
+        },
+        "universityName": {
+          "type": "string",
+          "description": "College or university name (1-120 chars)."
+        },
+        "currencyCode": {
+          "type": "string",
+          "enum": ["USD", "INR", "EUR", "GBP", "CAD", "AUD"],
+          "description": "Default ISO currency code."
+        },
+        "monthlyBudgetLimit": {
+          "type": "number",
+          "description": "Overall monthly budget limit."
+        },
+        "semesterBudgetLimit": {
+          "type": "number",
+          "description": "Overall semester budget limit."
+        },
+        "budgetPeriodMode": {
+          "type": "string",
+          "enum": ["MONTHLY", "SEMESTER"],
+          "description": "Active budget calculation period."
+        },
+        "semesterMonths": {
+          "type": "integer",
+          "description": "Number of months in a semester (2-6)."
+        },
+        "alertAt80Percent": {
+          "type": "boolean",
+          "description": "Whether to alert at 80% budget usage."
+        },
+        "alertAt100Percent": {
+          "type": "boolean",
+          "description": "Whether to alert at 100% budget usage."
+        },
+        "themeMode": {
+          "type": "string",
+          "enum": ["SYSTEM", "LIGHT", "DARK"],
+          "description": "App appearance preference."
+        },
+        "defaultPaymentMode": {
+          "type": "string",
+          "enum": ["UPI", "Cash", "Debit Card", "Credit Card", "Digital Wallet"],
+          "description": "Default payment mode for quick expense logging."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "studentName",
+        "universityName",
+        "currencyCode",
+        "monthlyBudgetLimit",
+        "semesterBudgetLimit",
+        "budgetPeriodMode",
+        "semesterMonths",
+        "alertAt80Percent",
+        "alertAt100Percent",
+        "themeMode",
+        "defaultPaymentMode",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Expense category (default or custom) with monthly budget cap.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "name": {
+          "type": "string",
+          "description": "Category display name (1-60 chars)."
+        },
+        "iconKey": {
+          "type": "string",
+          "description": "Icon identifier mapped in CategoryIconCatalog."
+        },
+        "colorHex": {
+          "type": "integer",
+          "description": "ARGB color value."
+        },
+        "monthlyBudgetCap": {
+          "type": "number",
+          "description": "Monthly spending cap for this category (0 = uncapped)."
+        },
+        "custom": {
+          "type": "boolean",
+          "description": "True for user-created custom categories."
+        },
+        "sortOrder": {
+          "type": "integer",
+          "description": "Display ordering index."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "name",
+        "iconKey",
+        "colorHex",
+        "monthlyBudgetCap",
+        "custom",
+        "sortOrder",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Expense": {
+      "title": "Expense",
+      "description": "Student expense entry including payment mode, tags, recurring flag, receipt URI, and split IOU tracking.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "amount": {
+          "type": "number",
+          "description": "Positive expense amount."
+        },
+        "currencyCode": {
+          "type": "string",
+          "enum": ["USD", "INR", "EUR", "GBP", "CAD", "AUD"],
+          "description": "Currency code of the expense."
+        },
+        "categoryId": {
+          "type": "string",
+          "description": "Document ID of the associated category."
+        },
+        "timestampMillis": {
+          "type": "integer",
+          "description": "User-editable expense date and time in epoch milliseconds."
+        },
+        "paymentMode": {
+          "type": "string",
+          "enum": ["UPI", "Cash", "Debit Card", "Credit Card", "Digital Wallet"],
+          "description": "Payment mode used."
+        },
+        "title": {
+          "type": "string",
+          "description": "Merchant or expense title."
+        },
+        "notes": {
+          "type": "string",
+          "description": "Optional short memo."
+        },
+        "tagsCsv": {
+          "type": "string",
+          "description": "Comma-separated hashtags."
+        },
+        "receiptUri": {
+          "type": "string",
+          "description": "Optional local receipt file URI."
+        },
+        "recurring": {
+          "type": "boolean",
+          "description": "True for monthly recurring bills."
+        },
+        "split": {
+          "type": "boolean",
+          "description": "True when bill is shared with friends/roommates."
+        },
+        "splitWith": {
+          "type": "string",
+          "description": "Names of friends or roommates sharing the bill."
+        },
+        "splitOwedAmount": {
+          "type": "number",
+          "description": "Amount owed back to the student."
+        },
+        "splitSettled": {
+          "type": "boolean",
+          "description": "Whether the split IOU has been settled."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "amount",
+        "currencyCode",
+        "categoryId",
+        "timestampMillis",
+        "paymentMode",
+        "title",
+        "notes",
+        "tagsCsv",
+        "recurring",
+        "split",
+        "splitWith",
+        "splitOwedAmount",
+        "splitSettled",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Income": {
+      "title": "Income",
+      "description": "Student allowance, pocket money, scholarship, stipend, or part-time income record.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "amount": {
+          "type": "number",
+          "description": "Positive income amount."
+        },
+        "currencyCode": {
+          "type": "string",
+          "enum": ["USD", "INR", "EUR", "GBP", "CAD", "AUD"],
+          "description": "Currency code."
+        },
+        "sourceType": {
+          "type": "string",
+          "enum": ["Pocket Money", "Allowance", "Scholarship", "Part-Time Job", "Freelance", "Stipend", "Other"],
+          "description": "Income source category."
+        },
+        "title": {
+          "type": "string",
+          "description": "Descriptive label for income entry."
+        },
+        "notes": {
+          "type": "string",
+          "description": "Optional notes."
+        },
+        "timestampMillis": {
+          "type": "integer",
+          "description": "Income receipt date/time in epoch milliseconds."
+        },
+        "recurring": {
+          "type": "boolean",
+          "description": "True for recurring monthly allowances or stipends."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "amount",
+        "currencyCode",
+        "sourceType",
+        "title",
+        "notes",
+        "timestampMillis",
+        "recurring",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SavingsGoal": {
+      "title": "SavingsGoal",
+      "description": "Student piggy-bank savings target (e.g., laptop, concert ticket, semester trip) with deadline and weekly target calculation.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "title": {
+          "type": "string",
+          "description": "Goal title (1-80 chars)."
+        },
+        "iconKey": {
+          "type": "string",
+          "description": "Icon identifier for the goal."
+        },
+        "colorHex": {
+          "type": "integer",
+          "description": "ARGB accent color value."
+        },
+        "targetAmount": {
+          "type": "number",
+          "description": "Target savings amount (> 0)."
+        },
+        "savedAmount": {
+          "type": "number",
+          "description": "Amount saved so far (>= 0)."
+        },
+        "currencyCode": {
+          "type": "string",
+          "enum": ["USD", "INR", "EUR", "GBP", "CAD", "AUD"],
+          "description": "Currency code for this goal."
+        },
+        "targetDateMillis": {
+          "type": "integer",
+          "description": "Target completion date in epoch milliseconds."
+        },
+        "notes": {
+          "type": "string",
+          "description": "Optional goal motivation note."
+        },
+        "completed": {
+          "type": "boolean",
+          "description": "True when savedAmount reaches targetAmount."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "title",
+        "iconKey",
+        "colorHex",
+        "targetAmount",
+        "savedAmount",
+        "currencyCode",
+        "targetDateMillis",
+        "notes",
+        "completed",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Student profile and budget settings owned exclusively by userId."
+    },
+    "/users/{userId}/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Expense categories and per-category monthly caps owned by userId."
+    },
+    "/users/{userId}/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/Expense" },
+      "description": "Logged student expenses owned by userId."
+    },
+    "/users/{userId}/incomes/{incomeId}": {
+      "schema": { "$ref": "#/entities/Income" },
+      "description": "Logged allowances, scholarships, and income entries owned by userId."
+    },
+    "/users/{userId}/savingsGoals/{goalId}": {
+      "schema": { "$ref": "#/entities/SavingsGoal" },
+      "description": "Student piggy-bank savings targets owned by userId."
+    }
+  }
+}

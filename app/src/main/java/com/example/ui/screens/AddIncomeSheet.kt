@@ -39,13 +39,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import com.example.data.model.CurrencyOption
+import com.example.data.model.CurrencyFormatter
 import com.example.data.model.IncomeSourceType
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AddIncomeSheet(
-    currency: CurrencyOption,
     onSave: (
         amount: Double,
         sourceType: IncomeSourceType,
@@ -99,7 +98,7 @@ fun AddIncomeSheet(
             OutlinedTextField(
                 value = amountText,
                 onValueChange = { amountText = it },
-                label = { Text("Amount (${currency.symbol})") },
+                label = { Text("Amount (${CurrencyFormatter.INR_SYMBOL})") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true,
                 modifier = Modifier

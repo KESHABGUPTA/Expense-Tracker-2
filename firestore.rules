@@ -1,0 +1,298 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL PRIMITIVE HELPERS ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidCurrency(code) {
+      return code is string && code.size() == 3 &&
+        code in ['USD', 'INR', 'EUR', 'GBP', 'CAD', 'AUD'];
+    }
+
+    function isValidPaymentMode(mode) {
+      return mode is string && mode.size() <= 30 &&
+        mode in ['UPI', 'Cash', 'Debit Card', 'Credit Card', 'Digital Wallet'];
+    }
+
+    function isValidIncomeSource(src) {
+      return src is string && src.size() <= 30 &&
+        src in ['Pocket Money', 'Allowance', 'Scholarship', 'Part-Time Job', 'Freelance', 'Stipend', 'Other'];
+    }
+
+    // --- ENTITY VALIDATION BLUEPRINTS ---
+    function isValidUserProfile(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 80 &&
+        data.universityName is string && data.universityName.size() >= 1 && data.universityName.size() <= 120 &&
+        isValidCurrency(data.currencyCode) &&
+        data.monthlyBudgetLimit is number && data.monthlyBudgetLimit >= 0 && data.monthlyBudgetLimit <= 10000000 &&
+        data.semesterBudgetLimit is number && data.semesterBudgetLimit >= 0 && data.semesterBudgetLimit <= 100000000 &&
+        data.budgetPeriodMode is string && data.budgetPeriodMode.size() <= 16 && data.budgetPeriodMode in ['MONTHLY', 'SEMESTER'] &&
+        data.semesterMonths is int && data.semesterMonths >= 2 && data.semesterMonths <= 6 &&
+        data.alertAt80Percent is bool &&
+        data.alertAt100Percent is bool &&
+        data.themeMode is string && data.themeMode.size() <= 16 && data.themeMode in ['SYSTEM', 'LIGHT', 'DARK'] &&
+        isValidPaymentMode(data.defaultPaymentMode) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCategory(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
+        data.iconKey is string && data.iconKey.size() >= 1 && data.iconKey.size() <= 40 &&
+        data.colorHex is int &&
+        data.monthlyBudgetCap is number && data.monthlyBudgetCap >= 0 && data.monthlyBudgetCap <= 10000000 &&
+        data.custom is bool &&
+        data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 500 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidExpense(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.amount is number && data.amount > 0 && data.amount <= 10000000 &&
+        isValidCurrency(data.currencyCode) &&
+        isValidId(data.categoryId) &&
+        data.timestampMillis is int && data.timestampMillis > 0 &&
+        isValidPaymentMode(data.paymentMode) &&
+        data.title is string && data.title.size() <= 120 &&
+        data.notes is string && data.notes.size() <= 500 &&
+        data.tagsCsv is string && data.tagsCsv.size() <= 300 &&
+        (!('receiptUri' in data) || data.receiptUri == null || (data.receiptUri is string && data.receiptUri.size() <= 500)) &&
+        data.recurring is bool &&
+        data.split is bool &&
+        data.splitWith is string && data.splitWith.size() <= 120 &&
+        data.splitOwedAmount is number && data.splitOwedAmount >= 0 && data.splitOwedAmount <= 10000000 &&
+        data.splitSettled is bool &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidIncome(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.amount is number && data.amount > 0 && data.amount <= 100000000 &&
+        isValidCurrency(data.currencyCode) &&
+        isValidIncomeSource(data.sourceType) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.notes is string && data.notes.size() <= 500 &&
+        data.timestampMillis is int && data.timestampMillis > 0 &&
+        data.recurring is bool &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidSavingsGoal(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+        data.iconKey is string && data.iconKey.size() >= 1 && data.iconKey.size() <= 40 &&
+        data.colorHex is int &&
+        data.targetAmount is number && data.targetAmount > 0 && data.targetAmount <= 100000000 &&
+        data.savedAmount is number && data.savedAmount >= 0 && data.savedAmount <= 100000000 &&
+        isValidCurrency(data.currencyCode) &&
+        data.targetDateMillis is int && data.targetDateMillis > 0 &&
+        data.notes is string && data.notes.size() <= 300 &&
+        data.completed is bool &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // --- USER PROFILE & PREFERENCES ---
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        incoming().keys().hasAll([
+          'userId', 'studentName', 'universityName', 'currencyCode',
+          'monthlyBudgetLimit', 'semesterBudgetLimit', 'budgetPeriodMode',
+          'semesterMonths', 'alertAt80Percent', 'alertAt100Percent',
+          'themeMode', 'defaultPaymentMode', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'userId', 'studentName', 'universityName', 'currencyCode',
+          'monthlyBudgetLimit', 'semesterBudgetLimit', 'budgetPeriodMode',
+          'semesterMonths', 'alertAt80Percent', 'alertAt100Percent',
+          'themeMode', 'defaultPaymentMode', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidUserProfile(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'studentName', 'universityName', 'currencyCode',
+          'monthlyBudgetLimit', 'semesterBudgetLimit', 'budgetPeriodMode',
+          'semesterMonths', 'alertAt80Percent', 'alertAt100Percent',
+          'themeMode', 'defaultPaymentMode', 'updatedAt'
+        ]);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // --- CATEGORIES SUBCOLLECTION ---
+      match /categories/{categoryId} {
+        allow get: if isOwner(userId) && isValidId(categoryId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(categoryId) &&
+          incoming().keys().hasAll([
+            'userId', 'name', 'iconKey', 'colorHex', 'monthlyBudgetCap',
+            'custom', 'sortOrder', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'name', 'iconKey', 'colorHex', 'monthlyBudgetCap',
+            'custom', 'sortOrder', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidCategory(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(categoryId) &&
+          isValidCategory(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().custom == existing().custom && (
+            // Action: Update monthly cap
+            incoming().diff(existing()).affectedKeys().hasOnly(['monthlyBudgetCap', 'updatedAt']) ||
+            // Action: Edit category metadata
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'iconKey', 'colorHex', 'monthlyBudgetCap', 'sortOrder', 'updatedAt'])
+          );
+
+        allow delete: if isOwner(userId) && isValidId(categoryId);
+      }
+
+      // --- EXPENSES SUBCOLLECTION ---
+      match /expenses/{expenseId} {
+        allow get: if isOwner(userId) && isValidId(expenseId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(expenseId) &&
+          incoming().keys().hasAll([
+            'userId', 'amount', 'currencyCode', 'categoryId', 'timestampMillis',
+            'paymentMode', 'title', 'notes', 'tagsCsv', 'recurring', 'split',
+            'splitWith', 'splitOwedAmount', 'splitSettled', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'amount', 'currencyCode', 'categoryId', 'timestampMillis',
+            'paymentMode', 'title', 'notes', 'tagsCsv', 'receiptUri', 'recurring',
+            'split', 'splitWith', 'splitOwedAmount', 'splitSettled', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidExpense(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(expenseId) &&
+          isValidExpense(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt && (
+            // Action: Toggle split IOU settled status
+            incoming().diff(existing()).affectedKeys().hasOnly(['splitSettled', 'updatedAt']) ||
+            // Action: Reassign category when custom category is removed
+            incoming().diff(existing()).affectedKeys().hasOnly(['categoryId', 'updatedAt']) ||
+            // Action: Full expense edit
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'amount', 'currencyCode', 'categoryId', 'timestampMillis',
+              'paymentMode', 'title', 'notes', 'tagsCsv', 'receiptUri',
+              'recurring', 'split', 'splitWith', 'splitOwedAmount', 'splitSettled', 'updatedAt'
+            ])
+          );
+
+        allow delete: if isOwner(userId) && isValidId(expenseId);
+      }
+
+      // --- INCOMES SUBCOLLECTION ---
+      match /incomes/{incomeId} {
+        allow get: if isOwner(userId) && isValidId(incomeId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(incomeId) &&
+          incoming().keys().hasAll([
+            'userId', 'amount', 'currencyCode', 'sourceType', 'title',
+            'notes', 'timestampMillis', 'recurring', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'amount', 'currencyCode', 'sourceType', 'title',
+            'notes', 'timestampMillis', 'recurring', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidIncome(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(incomeId) &&
+          isValidIncome(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'amount', 'currencyCode', 'sourceType', 'title',
+            'notes', 'timestampMillis', 'recurring', 'updatedAt'
+          ]);
+
+        allow delete: if isOwner(userId) && isValidId(incomeId);
+      }
+
+      // --- SAVINGS GOALS (PIGGY BANK) SUBCOLLECTION ---
+      match /savingsGoals/{goalId} {
+        allow get: if isOwner(userId) && isValidId(goalId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(goalId) &&
+          incoming().keys().hasAll([
+            'userId', 'title', 'iconKey', 'colorHex', 'targetAmount',
+            'savedAmount', 'currencyCode', 'targetDateMillis', 'notes',
+            'completed', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'title', 'iconKey', 'colorHex', 'targetAmount',
+            'savedAmount', 'currencyCode', 'targetDateMillis', 'notes',
+            'completed', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidSavingsGoal(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(goalId) &&
+          isValidSavingsGoal(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt && (
+            // Action: Quick deposit / contribution
+            incoming().diff(existing()).affectedKeys().hasOnly(['savedAmount', 'completed', 'updatedAt']) ||
+            // Action: Full goal edit
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'iconKey', 'colorHex', 'targetAmount', 'savedAmount',
+              'currencyCode', 'targetDateMillis', 'notes', 'completed', 'updatedAt'
+            ])
+          );
+
+        allow delete: if isOwner(userId) && isValidId(goalId);
+      }
+    }
+  }
+}

@@ -25,10 +25,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.OfflinePin
+import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -65,7 +66,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.R
-import com.example.data.local.CategoryEntity
+import com.example.data.firebase.CategoryDoc
 import com.example.data.model.BudgetPeriodMode
 import com.example.data.model.CategoryIconCatalog
 import com.example.data.model.CurrencyFormatter
@@ -81,25 +82,25 @@ fun BudgetProfileScreen(
     uiState: LedgerUiState,
     onUpdateProfile: (String, String) -> Unit,
     onUpdateTheme: (ThemeMode) -> Unit,
-    onUpdateCurrency: (CurrencyOption) -> Unit,
     onUpdateDefaultPayment: (PaymentMode) -> Unit,
     onUpdateBudgets: (Double, Double, BudgetPeriodMode, Int) -> Unit,
     onUpdateAlerts: (Boolean, Boolean) -> Unit,
     onAddCustomCategory: (String, String, Long, Double) -> Unit,
-    onUpdateCategoryCap: (Long, Double) -> Unit,
-    onDeleteCustomCategory: (CategoryEntity) -> Unit,
+    onUpdateCategoryCap: (String, Double) -> Unit,
+    onDeleteCustomCategory: (CategoryDoc) -> Unit,
     onAddIncomeClick: () -> Unit,
     onExportAllCsv: () -> Unit,
     onExportMonthlyPdf: () -> Unit,
     onClearAllData: () -> Unit,
+    onSignOut: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val prefs = uiState.preferences
-    val currency = prefs.currency
+    val currency = CurrencyOption.INR
 
     var showProfileDialog by remember { mutableStateOf(false) }
     var showAddCategoryDialog by remember { mutableStateOf(false) }
-    var editingCapCategory by remember { mutableStateOf<CategoryEntity?>(null) }
+    var editingCapCategory by remember { mutableStateOf<CategoryDoc?>(null) }
     var showClearConfirm by remember { mutableStateOf(false) }
 
     var monthlyText by remember(prefs.monthlyBudgetLimit) {
@@ -160,14 +161,14 @@ fun BudgetProfileScreen(
                             Spacer(modifier = Modifier.height(4.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
-                                    imageVector = Icons.Rounded.OfflinePin,
+                                    imageVector = Icons.Rounded.CloudDone,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(14.dp)
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
-                                    "100% Local On-Device Storage",
+                                    text = uiState.userEmail?.let { "Cloud Synced • $it" } ?: "Cloud Synced with Firebase",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.primary
                                 )
@@ -210,19 +211,7 @@ fun BudgetProfileScreen(
                             }
                         }
 
-                        Text("Default Currency", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            CurrencyOption.entries.forEach { opt ->
-                                FilterChip(
-                                    selected = prefs.currency == opt,
-                                    onClick = { onUpdateCurrency(opt) },
-                                    label = { Text("${opt.code} (${opt.symbol})") },
-                                    modifier = Modifier.testTag("currency_${opt.code}")
-                                )
-                            }
-                        }
-
-                        Text("Default Payment Mode (for 3-Tap Quick Add)", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Default Payment Mode (for Quick Add)", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             PaymentMode.entries.forEach { mode ->
                                 FilterChip(
@@ -412,7 +401,7 @@ fun BudgetProfileScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                if (cat.isCustom) {
+                                if (cat.custom) {
                                     IconButton(onClick = { onDeleteCustomCategory(cat) }) {
                                         Icon(
                                             imageVector = Icons.Rounded.DeleteOutline,
@@ -445,7 +434,7 @@ fun BudgetProfileScreen(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text("Income & Local Data", style = MaterialTheme.typography.titleMedium)
+                        Text("Income, Cloud Account & Export", style = MaterialTheme.typography.titleMedium)
 
                         OutlinedButton(
                             onClick = onAddIncomeClick,
@@ -484,12 +473,25 @@ fun BudgetProfileScreen(
                             }
                         }
 
+                        OutlinedButton(
+                            onClick = onSignOut,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("sign_out_button"),
+                            shape = MaterialTheme.shapes.small
+                        ) {
+                            Icon(Icons.Rounded.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Sign Out")
+                        }
+
                         TextButton(
                             onClick = { showClearConfirm = true },
                             colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
                             modifier = Modifier.align(Alignment.End)
                         ) {
-                            Text("Clear All Local Transactions")
+                            Text("Clear All Transactions")
                         }
                     }
                 }

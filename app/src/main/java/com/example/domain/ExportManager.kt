@@ -7,8 +7,9 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
-import com.example.data.local.ExpenseWithCategory
+import com.example.data.firebase.ExpenseWithCategory
 import com.example.data.model.CurrencyFormatter
+import com.example.data.model.CurrencyOption
 import com.example.data.model.UserPreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -32,25 +33,25 @@ object ExportManager {
             context.contentResolver.openOutputStream(targetUri)?.use { out ->
                 OutputStreamWriter(out, Charsets.UTF_8).use { writer ->
                     writer.appendLine(
-                        "Date,Time,Title,Category,Amount,Currency,Payment Mode,Tags,Recurring,Split,Split With,Owed Amount,Settled,Notes"
+                        "Date,Time,Title,Category,Amount (INR),Currency,Payment Mode,Tags,Expense Type,Split,Split With,Owed Amount (INR),Settled,Notes"
                     )
                     expenses.forEach { item ->
                         val e = item.expense
-                        val d = Date(e.timestamp)
+                        val d = Date(e.timestampMillis)
                         val row = listOf(
                             dateFmt.format(d),
                             timeFmt.format(d),
                             e.title.ifBlank { item.category.name },
                             item.category.name,
                             String.format(Locale.US, "%.2f", e.amount),
-                            e.currencyCode,
+                            CurrencyOption.INR.code,
                             e.paymentMode,
                             e.tagsCsv,
-                            if (e.isRecurring) "Yes" else "No",
-                            if (e.isSplit) "Yes" else "No",
+                            if (e.recurring) "Recurring / Fixed" else "Variable",
+                            if (e.split) "Yes" else "No",
                             e.splitWith,
                             String.format(Locale.US, "%.2f", e.splitOwedAmount),
-                            if (e.isSplit) (if (e.splitSettled) "Yes" else "Pending") else "",
+                            if (e.split) (if (e.splitSettled) "Yes" else "Pending") else "",
                             e.notes
                         ).joinToString(",") { escapeCsv(it) }
                         writer.appendLine(row)
@@ -136,14 +137,14 @@ object ExportManager {
             canvas.drawLine(margin, y, pageWidth - margin, y, linePaint)
             y += 20f
 
-            // KPI Summary Box
+            // KPI Summary Box (INR locked)
             canvas.drawRoundRect(margin, y, pageWidth - margin, y + 66f, 8f, 8f, cardBgPaint)
             val colW = (pageWidth - margin * 2) / 4f
             val kpis = listOf(
-                "Month Spent" to CurrencyFormatter.format(analytics.totalSpentMonth, prefs.currency),
-                "Remaining" to CurrencyFormatter.format(analytics.remainingBudget, prefs.currency),
-                "Month Income" to CurrencyFormatter.format(analytics.totalIncomeMonth, prefs.currency),
-                "Safe / Day" to CurrencyFormatter.format(analytics.dailySafeToSpend, prefs.currency)
+                "Month Spent" to CurrencyFormatter.format(analytics.totalSpentMonth, CurrencyOption.INR),
+                "Fixed Bills" to CurrencyFormatter.format(analytics.recurringMonthlyTotal, CurrencyOption.INR),
+                "Var. Remaining" to CurrencyFormatter.format(analytics.remainingVariableBudget, CurrencyOption.INR),
+                "Safe / Day" to CurrencyFormatter.format(analytics.dailySafeToSpend, CurrencyOption.INR)
             )
             kpis.forEachIndexed { idx, (label, value) ->
                 val x = margin + 12f + idx * colW
@@ -171,15 +172,16 @@ object ExportManager {
                 y += 16f
                 analytics.categoryBreakdown.forEach { cat ->
                     newPageIfNeeded(18f)
-                    canvas.drawText(cat.category.name, margin, y, bodyPaint)
+                    val catLabel = if (cat.hasRecurring) "${cat.category.name} [Recurring / Fixed]" else cat.category.name
+                    canvas.drawText(catLabel.take(36), margin, y, bodyPaint)
                     canvas.drawText(
                         String.format(Locale.US, "%.1f%%", cat.percentageOfTotal),
-                        margin + 220f,
+                        margin + 230f,
                         y,
                         bodyPaint
                     )
                     canvas.drawText(
-                        CurrencyFormatter.format(cat.spent, prefs.currency),
+                        CurrencyFormatter.format(cat.spent, CurrencyOption.INR),
                         margin + 320f,
                         y,
                         boldBodyPaint
@@ -191,7 +193,7 @@ object ExportManager {
 
             // Filtered Expense Ledger Table
             newPageIfNeeded(50f)
-            canvas.drawText("Expense Entries (${expenses.size})", margin, y, sectionPaint)
+            canvas.drawText("Expense Entries (${expenses.size}) — Currency: INR (₹)", margin, y, sectionPaint)
             y += 16f
             canvas.drawText("Date", margin, y, boldBodyPaint)
             canvas.drawText("Title / Category", margin + 76f, y, boldBodyPaint)
@@ -204,12 +206,13 @@ object ExportManager {
             expenses.forEach { item ->
                 newPageIfNeeded(18f)
                 val e = item.expense
-                canvas.drawText(dateFmt.format(Date(e.timestamp)), margin, y, bodyPaint)
-                val titleText = (e.title.ifBlank { item.category.name }).take(32)
-                canvas.drawText("$titleText (${item.category.name})", margin + 76f, y, bodyPaint)
+                canvas.drawText(dateFmt.format(Date(e.timestampMillis)), margin, y, bodyPaint)
+                val fixedTag = if (e.recurring) " [Fixed]" else ""
+                val titleText = (e.title.ifBlank { item.category.name }).take(24)
+                canvas.drawText("$titleText (${item.category.name})$fixedTag".take(40), margin + 76f, y, bodyPaint)
                 canvas.drawText(e.paymentMode.take(14), margin + 300f, y, bodyPaint)
                 canvas.drawText(
-                    CurrencyFormatter.format(e.amount, prefs.currency),
+                    CurrencyFormatter.format(e.amount, CurrencyOption.INR),
                     margin + 430f,
                     y,
                     boldBodyPaint

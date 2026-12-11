@@ -8,7 +8,7 @@
     <string name="action_save_expense">Save Expense</string>
     <string name="action_update_expense">Update Expense</string>
     <string name="action_add_income">Add Income</string>
-    <string name="label_daily_safe_to_spend">Daily Safe-to-Spend</string>
+    <string name="label_daily_safe_to_spend">Daily Recommended Expense</string>
     <string name="label_remaining_budget">Remaining Budget</string>
     <string name="label_total_spent">Total Spent</string>
     <string name="label_total_income">Total Income</string>
@@ -27,4 +27,13 @@
     <string name="empty_expenses_subtitle">Tap Quick Add below to log your first canteen meal, bus fare, or textbook in 3 taps.</string>
     <string name="empty_analytics_title">No insights yet</string>
     <string name="empty_analytics_subtitle">Log a few expenses to unlock spending trends, burn rate alerts, and category charts.</string>
+    <string name="quick_log_step_amount">Amount</string>
+    <string name="quick_log_step_category">Category</string>
+    <string name="quick_log_step_save">Save</string>
+    <string name="quick_log_details">Details</string>
+    <string name="quick_log_enter_amount_cta">Enter amount to save</string>
+    <string name="quick_log_back_cd">Close quick expense</string>
+    <string name="quick_log_backspace_cd">Delete digit, long press to clear</string>
+    <string name="nav_goals">Goals</string>
+    <string name="upi_listener_service_label">CampusLedger UPI &amp; Bank Alerts</string>
 </resources>

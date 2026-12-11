@@ -26,13 +26,16 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.LightMode
-import androidx.compose.material.icons.rounded.TrendingUp
+import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -61,7 +64,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
-import com.example.data.local.ExpenseWithCategory
+import com.example.data.autodetect.PendingTransactionAlert
+import com.example.data.firebase.ExpenseWithCategory
 import com.example.data.model.CategoryIconCatalog
 import com.example.data.model.CurrencyFormatter
 import com.example.data.model.ThemeMode
@@ -80,10 +84,15 @@ import com.example.ui.viewmodel.LedgerUiState
 @Composable
 fun HomeDashboardScreen(
     uiState: LedgerUiState,
-    onQuickAddClick: (preselectedCategoryId: Long?) -> Unit,
+    onQuickAddClick: (preselectedCategoryId: String?) -> Unit,
     onAddIncomeClick: () -> Unit,
+    onOpenAutoDetect: () -> Unit,
+    onConfirmAlert: (PendingTransactionAlert) -> Unit,
+    onDismissAlert: (String) -> Unit,
+    onChangeAlertCategory: (String, String) -> Unit,
+    onOpenGoals: () -> Unit,
     onExpenseClick: (ExpenseWithCategory) -> Unit,
-    onSettleSplit: (Long) -> Unit,
+    onSettleSplit: (String) -> Unit,
     onViewAllHistory: () -> Unit,
     onToggleTheme: (ThemeMode) -> Unit,
     modifier: Modifier = Modifier
@@ -108,7 +117,7 @@ fun HomeDashboardScreen(
         else -> PositiveMint
     }
 
-    val pendingSplits = uiState.allExpenses.filter { it.expense.isSplit && !it.expense.splitSettled }
+    val pendingSplits = uiState.allExpenses.filter { it.expense.split && !it.expense.splitSettled }
 
     Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
@@ -142,7 +151,7 @@ fun HomeDashboardScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "${prefs.universityName} • Offline Ledger",
+                            text = "${prefs.universityName} • Cloud Synced",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -166,6 +175,23 @@ fun HomeDashboardScreen(
                                 tint = MaterialTheme.colorScheme.primary
                             )
                         }
+                    }
+                }
+            }
+
+            if (!uiState.errorMessage.isNullOrBlank()) {
+                item {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.errorContainer
+                    ) {
+                        Text(
+                            text = "Sync notice: ${uiState.errorMessage}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(12.dp)
+                        )
                     }
                 }
             }
@@ -232,6 +258,28 @@ fun HomeDashboardScreen(
                             color = Color.White,
                             modifier = Modifier.testTag("hero_safe_to_spend")
                         )
+
+                        if (analytics.recurringMonthlyTotal > 0.0) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = Color.White.copy(alpha = 0.13f),
+                                modifier = Modifier.testTag("hero_fixed_variable_pill")
+                            ) {
+                                Text(
+                                    text = if (analytics.variableMonthlyBudget <= 0.0) {
+                                        "${CurrencyFormatter.format(analytics.recurringMonthlyTotal, currency)} Recurring / Fixed exceeds monthly limit"
+                                    } else {
+                                        "${CurrencyFormatter.format(analytics.recurringMonthlyTotal, currency)} Fixed set aside • ${CurrencyFormatter.format(analytics.remainingVariableBudget.coerceAtLeast(0.0), currency)} variable left"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White.copy(alpha = 0.92f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
 
                         Spacer(modifier = Modifier.height(14.dp))
 
@@ -334,10 +382,155 @@ fun HomeDashboardScreen(
                 }
             }
 
+            // UPI & Bank Alert Auto-Detection Quick Banner
+            item {
+                val pendingCount = uiState.pendingAlerts.size
+                Surface(
+                    onClick = onOpenAutoDetect,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("home_upi_autodetect_banner"),
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(
+                        1.dp,
+                        if (pendingCount > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Bolt,
+                                contentDescription = "UPI and Bank SMS Auto-Detect",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (pendingCount > 0) {
+                                    "$pendingCount UPI / Bank Alert${if (pendingCount > 1) "s" else ""} Ready"
+                                } else {
+                                    "UPI & Bank SMS Auto-Detect"
+                                },
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = if (pendingCount > 0) {
+                                    "Confirm below or open inbox for 1-tap logging"
+                                } else {
+                                    "Auto-parse GPay, PhonePe, Paytm & Bank SMS alerts"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = "Open Auto-Detect",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            // 1-Tap Pending UPI/Bank Confirmation Card (directly on Home!)
+            if (uiState.pendingAlerts.isNotEmpty()) {
+                val topAlert = uiState.pendingAlerts.first()
+                item(key = "home_pending_alert_${topAlert.id}") {
+                    PendingAlertConfirmCard(
+                        alert = topAlert,
+                        categories = uiState.categories,
+                        onSelectCategory = { catId -> onChangeAlertCategory(topAlert.id, catId) },
+                        onConfirm = { onConfirmAlert(topAlert) },
+                        onDismiss = { onDismissAlert(topAlert.id) }
+                    )
+                }
+            }
+
             // Dynamic Budget Threshold Alerts (80% / 100%)
             if (analytics.activeAlerts.isNotEmpty()) {
                 items(analytics.activeAlerts.take(2), key = { it.id }) { alert ->
                     BudgetAlertBanner(alert = alert)
+                }
+            }
+
+            // Piggy Bank Savings Goal Preview Card
+            item {
+                val nextGoal = uiState.savingsGoals.firstOrNull { !it.goal.completed } ?: uiState.savingsGoals.firstOrNull()
+                Surface(
+                    onClick = onOpenGoals,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("home_piggy_bank_preview"),
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val goalAccent = nextGoal?.let { Color(it.goal.colorHex) } ?: PositiveMint
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(goalAccent.copy(alpha = 0.14f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (nextGoal != null) goalIconForKey(nextGoal.goal.iconKey) else Icons.Rounded.Savings,
+                                contentDescription = "Piggy Bank Goals",
+                                tint = goalAccent,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (nextGoal != null) "Piggy Bank • ${nextGoal.goal.title}" else "Piggy Bank Savings Goals",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = when {
+                                    nextGoal == null -> "Save for a laptop, concert, or trip with auto weekly plans"
+                                    nextGoal.goal.completed -> "Goal reached! Tap to manage your Piggy Bank"
+                                    else -> "Set aside ${CurrencyFormatter.formatCompact(nextGoal.weeklyRequired, currency)}/wk • ${(nextGoal.progressFraction * 100).toInt()}% saved"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = "Open Goals",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
 
@@ -418,7 +611,7 @@ fun HomeDashboardScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.TrendingUp,
+                                imageVector = Icons.AutoMirrored.Rounded.TrendingUp,
                                 contentDescription = null,
                                 tint = if (burn.isOverPace) {
                                     MaterialTheme.colorScheme.onTertiaryContainer

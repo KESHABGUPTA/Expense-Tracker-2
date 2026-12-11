@@ -73,9 +73,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import com.example.data.local.CategoryEntity
-import com.example.data.local.ExpenseWithCategory
-import com.example.data.local.IncomeEntity
+import com.example.data.firebase.CategoryDoc
+import com.example.data.firebase.ExpenseWithCategory
+import com.example.data.firebase.IncomeDoc
 import com.example.data.model.CurrencyFormatter
 import com.example.data.model.CurrencyOption
 import com.example.data.model.DateRangePreset
@@ -95,7 +95,7 @@ fun ExpenseHistoryScreen(
     uiState: LedgerUiState,
     onSearchChange: (String) -> Unit,
     onDatePresetChange: (DateRangePreset, Long?, Long?) -> Unit,
-    onToggleCategoryFilter: (Long) -> Unit,
+    onToggleCategoryFilter: (String) -> Unit,
     onTogglePaymentFilter: (PaymentMode) -> Unit,
     onAmountRangeChange: (Double?, Double?) -> Unit,
     onSelectTagFilter: (String?) -> Unit,
@@ -104,8 +104,8 @@ fun ExpenseHistoryScreen(
     onClearFilters: () -> Unit,
     onExpenseClick: (ExpenseWithCategory) -> Unit,
     onAddIncomeClick: () -> Unit,
-    onDeleteIncome: (Long) -> Unit,
-    onToggleSplitSettled: (Long, Boolean) -> Unit,
+    onDeleteIncome: (String) -> Unit,
+    onToggleSplitSettled: (String, Boolean) -> Unit,
     onExportCsv: () -> Unit,
     onExportPdf: () -> Unit,
     modifier: Modifier = Modifier
@@ -121,7 +121,7 @@ fun ExpenseHistoryScreen(
         groupExpensesByDay(uiState.filteredExpenses)
     }
     val splitExpenses = remember(uiState.allExpenses) {
-        uiState.allExpenses.filter { it.expense.isSplit }
+        uiState.allExpenses.filter { it.expense.split }
     }
 
     Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
@@ -538,7 +538,7 @@ fun ExpenseHistoryScreen(
 
 @Composable
 private fun IncomeRowCard(
-    income: IncomeEntity,
+    income: IncomeDoc,
     currency: CurrencyOption,
     onDelete: () -> Unit
 ) {
@@ -571,7 +571,7 @@ private fun IncomeRowCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text(income.title, style = MaterialTheme.typography.titleMedium)
                 Text(
-                    text = "${income.sourceType} • ${fmt.format(Date(income.timestamp))}${if (income.isRecurring) " • Recurring" else ""}",
+                    text = "${income.sourceType} • ${fmt.format(Date(income.timestampMillis))}${if (income.recurring) " • Recurring" else ""}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -599,10 +599,10 @@ private fun IncomeRowCard(
 @Composable
 private fun FilterModalSheet(
     filter: ExpenseFilterState,
-    categories: List<CategoryEntity>,
+    categories: List<CategoryDoc>,
     allTags: List<String>,
     currency: CurrencyOption,
-    onToggleCategory: (Long) -> Unit,
+    onToggleCategory: (String) -> Unit,
     onTogglePaymentMode: (PaymentMode) -> Unit,
     onAmountRangeChange: (Double?, Double?) -> Unit,
     onSelectTag: (String?) -> Unit,
@@ -783,11 +783,11 @@ private fun groupExpensesByDay(items: List<ExpenseWithCategory>): List<Pair<Stri
 
     val grouped = linkedMapOf<String, MutableList<ExpenseWithCategory>>()
     items.forEach { item ->
-        cal.timeInMillis = item.expense.timestamp
+        cal.timeInMillis = item.expense.timestampMillis
         val label = when {
             cal.get(Calendar.YEAR) == todayYear && cal.get(Calendar.DAY_OF_YEAR) == todayDoy -> "Today"
             cal.get(Calendar.YEAR) == todayYear && cal.get(Calendar.DAY_OF_YEAR) == todayDoy - 1 -> "Yesterday"
-            else -> fullFmt.format(Date(item.expense.timestamp))
+            else -> fullFmt.format(Date(item.expense.timestampMillis))
         }
         grouped.getOrPut(label) { mutableListOf() }.add(item)
     }

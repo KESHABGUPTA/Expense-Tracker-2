@@ -1,8 +1,8 @@
 package com.example.domain
 
-import com.example.data.local.CategoryEntity
-import com.example.data.local.ExpenseWithCategory
-import com.example.data.local.IncomeEntity
+import com.example.data.firebase.CategoryDoc
+import com.example.data.firebase.ExpenseWithCategory
+import com.example.data.firebase.IncomeDoc
 import com.example.data.model.BudgetPeriodMode
 import com.example.data.model.CurrencyFormatter
 import com.example.data.model.DateRangePreset
@@ -31,13 +31,17 @@ data class BudgetAlert(
 )
 
 data class CategoryBreakdownItem(
-    val category: CategoryEntity,
+    val category: CategoryDoc,
     val spent: Double,
     val percentageOfTotal: Double,
     val budgetCap: Double,
     val capRatio: Double,
-    val transactionCount: Int
-)
+    val transactionCount: Int,
+    val recurringSpent: Double = 0.0,
+    val recurringCount: Int = 0
+) {
+    val hasRecurring: Boolean get() = recurringCount > 0
+}
 
 data class PaymentModeStat(
     val mode: PaymentMode,
@@ -75,10 +79,16 @@ data class WeekendVsWeekdayInsight(
 data class AnalyticsSnapshot(
     val totalSpentMonth: Double = 0.0,
     val totalSpentActivePeriod: Double = 0.0,
+    val recurringMonthlyTotal: Double = 0.0,
+    val recurringMonthlyCount: Int = 0,
+    val variableMonthlySpent: Double = 0.0,
+    val variableMonthlyBudget: Double = 15000.0,
+    val remainingVariableBudget: Double = 15000.0,
+    val isVariableBudgetExceeded: Boolean = false,
     val totalIncomeMonth: Double = 0.0,
     val totalIncomeAllTime: Double = 0.0,
-    val activeBudgetLimit: Double = 600.0,
-    val remainingBudget: Double = 600.0,
+    val activeBudgetLimit: Double = 15000.0,
+    val remainingBudget: Double = 15000.0,
     val budgetUsedFraction: Float = 0f,
     val dailySafeToSpend: Double = 0.0,
     val daysRemainingInPeriod: Int = 1,
@@ -120,8 +130,8 @@ object AnalyticsEngine {
                     e.paymentMode.lowercase(Locale.getDefault()).contains(query) ||
                     e.splitWith.lowercase(Locale.getDefault()).contains(query)
             }
-            val matchesDate = (startBound == null || e.timestamp >= startBound) &&
-                (endBound == null || e.timestamp <= endBound)
+            val matchesDate = (startBound == null || e.timestampMillis >= startBound) &&
+                (endBound == null || e.timestampMillis <= endBound)
             val matchesCategory = filter.selectedCategoryIds.isEmpty() || filter.selectedCategoryIds.contains(e.categoryId)
             val matchesPayment = filter.selectedPaymentModes.isEmpty() ||
                 filter.selectedPaymentModes.contains(PaymentMode.fromLabel(e.paymentMode))
@@ -129,8 +139,8 @@ object AnalyticsEngine {
             val matchesMax = filter.maxAmount == null || e.amount <= filter.maxAmount
             val matchesTag = filter.selectedTag.isNullOrBlank() ||
                 e.parsedTags().any { it.equals(filter.selectedTag, ignoreCase = true) }
-            val matchesRecurring = !filter.onlyRecurring || e.isRecurring
-            val matchesSplit = !filter.onlySplits || e.isSplit
+            val matchesRecurring = !filter.onlyRecurring || e.recurring
+            val matchesSplit = !filter.onlySplits || e.split
 
             matchesQuery && matchesDate && matchesCategory && matchesPayment &&
                 matchesMin && matchesMax && matchesTag && matchesRecurring && matchesSplit
@@ -139,8 +149,8 @@ object AnalyticsEngine {
 
     fun compute(
         allExpenses: List<ExpenseWithCategory>,
-        allIncomes: List<IncomeEntity>,
-        categories: List<CategoryEntity>,
+        allIncomes: List<IncomeDoc>,
+        categories: List<CategoryDoc>,
         prefs: UserPreferences,
         nowMillis: Long = System.currentTimeMillis()
     ): AnalyticsSnapshot {
@@ -167,15 +177,20 @@ object AnalyticsEngine {
         }
         val semesterStart = startOfMonthMillis(semesterStartCal.get(Calendar.YEAR), semesterStartCal.get(Calendar.MONTH))
 
-        val monthExpenses = allExpenses.filter { it.expense.timestamp in monthStart..monthEnd }
-        val prevMonthExpenses = allExpenses.filter { it.expense.timestamp in prevMonthStart..prevMonthEnd }
-        val semesterExpenses = allExpenses.filter { it.expense.timestamp in semesterStart..monthEnd }
+        val monthExpenses = allExpenses.filter { it.expense.timestampMillis in monthStart..monthEnd }
+        val prevMonthExpenses = allExpenses.filter { it.expense.timestampMillis in prevMonthStart..prevMonthEnd }
+        val semesterExpenses = allExpenses.filter { it.expense.timestampMillis in semesterStart..monthEnd }
 
-        val monthIncomes = allIncomes.filter { it.timestamp in monthStart..monthEnd }
+        val monthIncomes = allIncomes.filter { it.timestampMillis in monthStart..monthEnd }
         val totalIncomeMonth = monthIncomes.sumOf { it.amount }
         val totalIncomeAllTime = allIncomes.sumOf { it.amount }
 
-        val totalSpentMonth = monthExpenses.sumOf { it.expense.amount }
+        val recurringMonthExpenses = monthExpenses.filter { it.expense.recurring }
+        val variableMonthExpenses = monthExpenses.filter { !it.expense.recurring }
+
+        val recurringMonthlyTotal = recurringMonthExpenses.sumOf { it.expense.amount }
+        val variableMonthlySpent = variableMonthExpenses.sumOf { it.expense.amount }
+        val totalSpentMonth = recurringMonthlyTotal + variableMonthlySpent
         val totalSpentSemester = semesterExpenses.sumOf { it.expense.amount }
         val lastMonthSpent = prevMonthExpenses.sumOf { it.expense.amount }
 
@@ -187,31 +202,38 @@ object AnalyticsEngine {
             (activePeriodSpent / activeBudgetLimit).toFloat().coerceAtLeast(0f)
         } else 0f
 
-        val daysRemainingInPeriod = if (isSemesterMode) {
-            // Remaining days in current month (semester ends at current month or estimated remaining)
-            daysLeftInMonth
-        } else {
-            daysLeftInMonth
-        }
+        // Variable Monthly Budget excludes fixed recurring monthly expenses
+        val variableMonthlyBudget = prefs.monthlyBudgetLimit - recurringMonthlyTotal
+        val remainingVariableBudget = variableMonthlyBudget - variableMonthlySpent
+        val isVariableBudgetExceeded = prefs.monthlyBudgetLimit > 0.0 && remainingVariableBudget < 0.0
 
-        val dailySafeToSpend = if (remainingBudget > 0.0) {
-            remainingBudget / daysRemainingInPeriod.toDouble()
+        // Inclusive days left in current month (1 on the final day of the month, never 0)
+        val daysRemainingInPeriod = daysLeftInMonth
+
+        // Daily Recommended Expense (Safe-to-Spend) clamps cleanly to ₹0 when variable budget is exhausted
+        val dailySafeToSpend = if (remainingVariableBudget > 0.0) {
+            remainingVariableBudget / daysRemainingInPeriod.toDouble()
         } else 0.0
 
-        val dailyAverageSpend = if (dayOfMonth > 0) totalSpentMonth / dayOfMonth.toDouble() else 0.0
+        // Daily Average Spend excludes fixed recurring monthly expenses to reflect true daily habits
+        val dailyAverageSpend = if (dayOfMonth > 0) {
+            variableMonthlySpent / dayOfMonth.toDouble()
+        } else 0.0
 
-        val unsettledSplits = allExpenses.filter { it.expense.isSplit && !it.expense.splitSettled }
+        val unsettledSplits = allExpenses.filter { it.expense.split && !it.expense.splitSettled }
         val pendingSplitTotal = unsettledSplits.sumOf { it.expense.splitOwedAmount }
 
         val momPercent = if (lastMonthSpent > 0.0) {
             ((totalSpentMonth - lastMonthSpent) / lastMonthSpent) * 100.0
         } else null
 
-        // Category breakdown for current month
+        // Category breakdown for current month (includes all expenses + tracks fixed/recurring portion)
         val spentByCategory = monthExpenses.groupBy { it.category.id }
         val allCategoryStats = categories.map { cat ->
             val items = spentByCategory[cat.id].orEmpty()
             val sum = items.sumOf { it.expense.amount }
+            val recurringItems = items.filter { it.expense.recurring }
+            val recurringSum = recurringItems.sumOf { it.expense.amount }
             val pct = if (totalSpentMonth > 0.0) (sum / totalSpentMonth) * 100.0 else 0.0
             val capRatio = if (cat.monthlyBudgetCap > 0.0) sum / cat.monthlyBudgetCap else 0.0
             CategoryBreakdownItem(
@@ -220,7 +242,9 @@ object AnalyticsEngine {
                 percentageOfTotal = pct,
                 budgetCap = cat.monthlyBudgetCap,
                 capRatio = capRatio,
-                transactionCount = items.size
+                transactionCount = items.size,
+                recurringSpent = recurringSum,
+                recurringCount = recurringItems.size
             )
         }
 
@@ -240,38 +264,53 @@ object AnalyticsEngine {
             PaymentModeStat(mode = mode, total = sum, percentage = pct, count = matching.size)
         }.filter { it.count > 0 }.sortedByDescending { it.total }
 
-        // Burn rate warning (monthly)
-        val burnRateInsight = if (prefs.monthlyBudgetLimit > 0.0 && totalSpentMonth > 0.0) {
-            val dailyRate = totalSpentMonth / max(1, dayOfMonth).toDouble()
-            val projectedTotal = dailyRate * totalDaysInMonth
-            if (projectedTotal > prefs.monthlyBudgetLimit) {
-                val daysToExhaust = floor(prefs.monthlyBudgetLimit / dailyRate).toInt().coerceAtLeast(1)
-                val daysEarly = max(1, totalDaysInMonth - daysToExhaust)
+        // Burn rate insight based strictly on variable spending vs variable monthly budget
+        val burnRateInsight = when {
+            prefs.monthlyBudgetLimit > 0.0 && variableMonthlyBudget <= 0.0 -> {
+                val dailyRate = variableMonthlySpent / max(1, dayOfMonth).toDouble()
                 BurnRateInsight(
                     dailyBurnRate = dailyRate,
-                    projectedMonthEndSpend = projectedTotal,
+                    projectedMonthEndSpend = recurringMonthlyTotal + dailyRate * totalDaysInMonth,
                     isOverPace = true,
-                    daysEarly = daysEarly,
+                    daysEarly = daysRemainingInPeriod,
                     projectedSavings = 0.0,
-                    headline = "Budget burn rate warning",
-                    detail = "At your current pace (${CurrencyFormatter.format(dailyRate, prefs.currency)}/day), you will exceed your monthly budget $daysEarly ${if (daysEarly == 1) "day" else "days"} early."
-                )
-            } else {
-                val savings = prefs.monthlyBudgetLimit - projectedTotal
-                BurnRateInsight(
-                    dailyBurnRate = dailyRate,
-                    projectedMonthEndSpend = projectedTotal,
-                    isOverPace = false,
-                    daysEarly = 0,
-                    projectedSavings = savings,
-                    headline = "Healthy spending pace",
-                    detail = "At ${CurrencyFormatter.format(dailyRate, prefs.currency)}/day, you're on track to finish ${CurrencyFormatter.format(savings, prefs.currency)} under budget."
+                    headline = "Fixed bills exceed monthly budget",
+                    detail = "Recurring fixed bills (${CurrencyFormatter.format(recurringMonthlyTotal, prefs.currency)}) already consume your ${CurrencyFormatter.format(prefs.monthlyBudgetLimit, prefs.currency)} monthly limit. Daily recommended spend is ₹0."
                 )
             }
-        } else null
+            variableMonthlyBudget > 0.0 && variableMonthlySpent > 0.0 -> {
+                val dailyRate = variableMonthlySpent / max(1, dayOfMonth).toDouble()
+                val projectedVariableTotal = dailyRate * totalDaysInMonth
+                if (projectedVariableTotal > variableMonthlyBudget) {
+                    val daysToExhaust = floor(variableMonthlyBudget / dailyRate).toInt().coerceAtLeast(1)
+                    val daysEarly = max(1, totalDaysInMonth - daysToExhaust)
+                    BurnRateInsight(
+                        dailyBurnRate = dailyRate,
+                        projectedMonthEndSpend = recurringMonthlyTotal + projectedVariableTotal,
+                        isOverPace = true,
+                        daysEarly = daysEarly,
+                        projectedSavings = 0.0,
+                        headline = "Variable budget burn rate warning",
+                        detail = "At ${CurrencyFormatter.format(dailyRate, prefs.currency)}/day variable spend, you will exceed your ${CurrencyFormatter.format(variableMonthlyBudget, prefs.currency)} variable budget $daysEarly ${if (daysEarly == 1) "day" else "days"} early."
+                    )
+                } else {
+                    val savings = variableMonthlyBudget - projectedVariableTotal
+                    BurnRateInsight(
+                        dailyBurnRate = dailyRate,
+                        projectedMonthEndSpend = recurringMonthlyTotal + projectedVariableTotal,
+                        isOverPace = false,
+                        daysEarly = 0,
+                        projectedSavings = savings,
+                        headline = "Healthy variable spending pace",
+                        detail = "At ${CurrencyFormatter.format(dailyRate, prefs.currency)}/day variable spend, you're on track to finish ${CurrencyFormatter.format(savings, prefs.currency)} under your variable budget."
+                    )
+                }
+            }
+            else -> null
+        }
 
-        // Weekend vs Weekday spending habits (current month)
-        val weekendVsWeekday = computeWeekendVsWeekday(monthExpenses, currentYear, currentMonth, dayOfMonth, prefs)
+        // Weekend vs Weekday spending habits (variable expenses in current month)
+        val weekendVsWeekday = computeWeekendVsWeekday(variableMonthExpenses, currentYear, currentMonth, dayOfMonth, prefs)
 
         // Alerts (80% and 100% thresholds)
         val alerts = buildList {
@@ -335,6 +374,12 @@ object AnalyticsEngine {
         return AnalyticsSnapshot(
             totalSpentMonth = totalSpentMonth,
             totalSpentActivePeriod = activePeriodSpent,
+            recurringMonthlyTotal = recurringMonthlyTotal,
+            recurringMonthlyCount = recurringMonthExpenses.size,
+            variableMonthlySpent = variableMonthlySpent,
+            variableMonthlyBudget = variableMonthlyBudget,
+            remainingVariableBudget = remainingVariableBudget,
+            isVariableBudgetExceeded = isVariableBudgetExceeded,
             totalIncomeMonth = totalIncomeMonth,
             totalIncomeAllTime = totalIncomeAllTime,
             activeBudgetLimit = activeBudgetLimit,
@@ -384,7 +429,7 @@ object AnalyticsEngine {
         var weekdayTotal = 0.0
         val tempCal = Calendar.getInstance()
         monthExpenses.forEach { item ->
-            tempCal.timeInMillis = item.expense.timestamp
+            tempCal.timeInMillis = item.expense.timestampMillis
             val dow = tempCal.get(Calendar.DAY_OF_WEEK)
             if (dow == Calendar.SATURDAY || dow == Calendar.SUNDAY) {
                 weekendTotal += item.expense.amount
@@ -430,7 +475,7 @@ object AnalyticsEngine {
             }
             val start = startOfDayMillis(cal)
             val end = endOfDayMillis(cal)
-            val sum = allExpenses.filter { it.expense.timestamp in start..end }.sumOf { it.expense.amount }
+            val sum = allExpenses.filter { it.expense.timestampMillis in start..end }.sumOf { it.expense.amount }
             TrendPoint(
                 label = dayFormat.format(Date(start)),
                 amount = sum,
@@ -453,7 +498,7 @@ object AnalyticsEngine {
         val buckets = DoubleArray(totalWeeks)
         val temp = Calendar.getInstance()
         monthExpenses.forEach { item ->
-            temp.timeInMillis = item.expense.timestamp
+            temp.timeInMillis = item.expense.timestampMillis
             val dom = temp.get(Calendar.DAY_OF_MONTH)
             val idx = ((dom - 1) / 7).coerceIn(0, totalWeeks - 1)
             buckets[idx] += item.expense.amount
@@ -483,7 +528,7 @@ object AnalyticsEngine {
             }
             val start = startOfMonthMillis(cal.get(Calendar.YEAR), cal.get(Calendar.MONTH))
             val end = endOfMonthMillis(cal.get(Calendar.YEAR), cal.get(Calendar.MONTH))
-            val sum = allExpenses.filter { it.expense.timestamp in start..end }.sumOf { it.expense.amount }
+            val sum = allExpenses.filter { it.expense.timestampMillis in start..end }.sumOf { it.expense.amount }
             TrendPoint(
                 label = monthFormat.format(Date(start)),
                 amount = sum,
